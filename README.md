@@ -19,3 +19,6 @@ Open http://localhost:3000. Without a key, the app runs in demo mode with drifti
 - Per-city premiums: `CITIES` in `app/page.js`
 - Poll interval: `POLL_MS` in `app/page.js`
 - Cache time / data source: `app/api/rates/route.js`
+
+## Customer area (/admin)
+Set `ADMIN_PASSCODE` and `SESSION_SECRET` to enable the passcode-protected customer area. For deployment on Vercel, configure both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; local development stores customers in the ignored `data/customers.json` file.

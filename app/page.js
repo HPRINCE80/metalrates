@@ -67,7 +67,7 @@ export default function Home() {
   const statusText = {
     loading: "Connecting…",
     live: "Live",
-    demo: "Demo data (add METAL_API_KEY for real rates)",
+   
     stale: "Showing last known rates (API issue)",
     offline: "Offline, retrying…",
   }[status.state];
