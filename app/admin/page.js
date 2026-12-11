@@ -17,18 +17,24 @@ export default function AdminPage() {
   const [unlocked, setUnlocked] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [form, setForm] = useState(emptyForm);
+  const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isLocking, setIsLocking] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
 
   function lock() {
     setUnlocked(false);
     setCustomers([]);
+    setSearch("");
     setPasscode("");
     setError("");
     setMessage("");
   }
 
-  async function handleUnauthorized(response) {
+  function handleUnauthorized(response) {
     if (response.status !== 401) return false;
     lock();
     return true;
@@ -57,6 +63,7 @@ export default function AdminPage() {
   async function unlock(event) {
     event.preventDefault();
     setError("");
+    setIsLoggingIn(true);
     try {
       const response = await fetch("/api/admin/login", {
         method: "POST",
@@ -69,7 +76,7 @@ export default function AdminPage() {
       const customersResponse = await fetch("/api/customers", {
         cache: "no-store",
       });
-      if (await handleUnauthorized(customersResponse)) {
+      if (handleUnauthorized(customersResponse)) {
         setError("Session verification failed. Please try again.");
         return;
       }
@@ -83,16 +90,22 @@ export default function AdminPage() {
       setPasscode("");
     } catch (err) {
       setError(err.message || "Unable to unlock.");
+    } finally {
+      setIsLoggingIn(false);
     }
   }
 
   async function logout() {
+    setError("");
+    setIsLocking(true);
     try {
       const response = await fetch("/api/admin/login", { method: "DELETE" });
       if (!response.ok) throw new Error("Unable to lock the customer area.");
       lock();
     } catch (err) {
       setError(err.message || "Unable to lock the customer area.");
+    } finally {
+      setIsLocking(false);
     }
   }
 
@@ -100,193 +113,306 @@ export default function AdminPage() {
     event.preventDefault();
     setError("");
     setMessage("");
+    setIsSaving(true);
     try {
       const response = await fetch("/api/customers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...form, weight: Number(form.weight) }),
       });
-      if (await handleUnauthorized(response)) return;
+      if (handleUnauthorized(response)) return;
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to add customer.");
 
       setCustomers((current) => [data.customer, ...current]);
       setForm(emptyForm);
-      setMessage("Customer added.");
+      setMessage(`${data.customer.name} was added to your customer book.`);
     } catch (err) {
       setError(err.message || "Unable to add customer.");
+    } finally {
+      setIsSaving(false);
     }
   }
 
   async function removeCustomer(customer) {
-    if (!window.confirm(`Delete ${customer.name}?`)) return;
+    if (!window.confirm(`Delete ${customer.name} from your customer book?`)) return;
     setError("");
     setMessage("");
+    setDeletingId(customer.id);
     try {
       const response = await fetch(
         `/api/customers?id=${encodeURIComponent(customer.id)}`,
         { method: "DELETE" },
       );
-      if (await handleUnauthorized(response)) return;
+      if (handleUnauthorized(response)) return;
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to delete customer.");
       setCustomers((current) =>
         current.filter((saved) => saved.id !== customer.id),
       );
-      setMessage("Customer deleted.");
+      setMessage(`${customer.name} was deleted.`);
     } catch (err) {
       setError(err.message || "Unable to delete customer.");
+    } finally {
+      setDeletingId("");
     }
   }
 
-  if (!unlocked) {
-    return (
-      <main className="wrap admin-wrap">
-        <form className="passcode-form" onSubmit={unlock}>
-          <label htmlFor="admin-passcode">Passcode</label>
-          <input
-            id="admin-passcode"
-            type="password"
-            autoComplete="current-password"
-            value={passcode}
-            onChange={(event) => setPasscode(event.target.value)}
-            required
-          />
-          <button className="btn" type="submit">Unlock</button>
-          {error && <p className="err" role="alert">{error}</p>}
-        </form>
-      </main>
-    );
-  }
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const filteredCustomers = customers.filter((customer) =>
+    [customer.name, customer.mobile, customer.address]
+      .some((value) => value.toLocaleLowerCase().includes(normalizedSearch)),
+  );
 
   return (
     <main className="wrap admin-wrap">
-      <div className="admin-heading">
-        <h1>Customers</h1>
-        <button className="btn ghost" type="button" onClick={logout}>Lock</button>
-      </div>
+      <header className="admin-topbar">
+        <a className="admin-brand" href="/">
+          <span className="admin-brand-mark" aria-hidden="true">M</span>
+          <span>
+            <strong>Metal Rates</strong>
+            <small>Customer area</small>
+          </span>
+        </a>
+        <div className="admin-topbar-actions">
+          <a className="btn ghost" href="/">Back to rates</a>
+          {unlocked && (
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={logout}
+              disabled={isLocking}
+            >
+              {isLocking ? "Locking…" : "Lock"}
+            </button>
+          )}
+        </div>
+      </header>
 
-      <form className="cform" onSubmit={addCustomer}>
-        <div>
-          <label htmlFor="customer-name">Name</label>
-          <input
-            id="customer-name"
-            minLength="2"
-            required
-            value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-          />
-        </div>
-        <div>
-          <label htmlFor="customer-mobile">Mobile</label>
-          <input
-            id="customer-mobile"
-            type="tel"
-            inputMode="numeric"
-            pattern="[6-9][0-9]{9}"
-            required
-            value={form.mobile}
-            onChange={(event) =>
-              setForm({
-                ...form,
-                mobile: event.target.value.replace(/\D/g, "").slice(0, 10),
-              })
-            }
-          />
-        </div>
-        <div>
-          <label htmlFor="customer-metal">Metal</label>
-          <select
-            id="customer-metal"
-            value={form.metal}
-            onChange={(event) => {
-              const metal = event.target.value;
-              setForm({ ...form, metal, quality: QUALITIES[metal][0] });
-            }}
-          >
-            {METALS.map((metal) => <option key={metal}>{metal}</option>)}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="customer-quality">Quality</label>
-          <select
-            id="customer-quality"
-            value={form.quality}
-            onChange={(event) => setForm({ ...form, quality: event.target.value })}
-          >
-            {QUALITIES[form.metal].map((quality) => (
-              <option key={quality}>{quality}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="customer-weight">Weight (grams)</label>
-          <input
-            id="customer-weight"
-            type="number"
-            min="0"
-            step="any"
-            required
-            value={form.weight}
-            onChange={(event) => setForm({ ...form, weight: event.target.value })}
-          />
-        </div>
-        <div className="full">
-          <label htmlFor="customer-address">Address</label>
-          <input
-            id="customer-address"
-            required
-            value={form.address}
-            onChange={(event) => setForm({ ...form, address: event.target.value })}
-          />
-        </div>
-        <div className="full">
-          <button className="btn" type="submit">Add customer</button>
-        </div>
-        {error && <p className="err full" role="alert">{error}</p>}
-        {message && <p className="okmsg full">{message}</p>}
-      </form>
-
-      <h2>Saved customers ({customers.length})</h2>
-      {customers.length === 0 ? (
-        <p className="empty-customers">No customers saved yet.</p>
+      {!unlocked ? (
+        <section className="passcode-card">
+          <div className="passcode-icon" aria-hidden="true">↗</div>
+          <p className="admin-eyebrow">PRIVATE WORKSPACE</p>
+          <h1>Welcome back</h1>
+          <p className="passcode-copy">
+            Enter your passcode to open your customer book.
+          </p>
+          <form className="passcode-form" onSubmit={unlock}>
+            <label htmlFor="admin-passcode">Admin passcode</label>
+            <input
+              id="admin-passcode"
+              type="password"
+              autoComplete="current-password"
+              value={passcode}
+              onChange={(event) => setPasscode(event.target.value)}
+              placeholder="Enter your passcode"
+              required
+            />
+            {error && <p className="err" role="alert">{error}</p>}
+            <button className="btn" type="submit" disabled={isLoggingIn}>
+              {isLoggingIn ? "Checking passcode…" : "Unlock customer area"}
+            </button>
+          </form>
+          <p className="passcode-footnote">Your customer details stay private.</p>
+        </section>
       ) : (
-        <div className="customer-table-wrap">
-          <table className="customer-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Mobile</th>
-                <th>Address</th>
-                <th>Metal</th>
-                <th>Quality</th>
-                <th>Weight</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {customers.map((customer) => (
-                <tr key={customer.id}>
-                  <td>{customer.name}</td>
-                  <td><a href={`tel:${customer.mobile}`}>{customer.mobile}</a></td>
-                  <td>{customer.address}</td>
-                  <td>{customer.metal}</td>
-                  <td>{customer.quality}</td>
-                  <td>{customer.weight} g</td>
-                  <td>
-                    <button
-                      className="btn small ghost"
-                      type="button"
-                      onClick={() => removeCustomer(customer)}
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <section className="admin-page-heading">
+            <div>
+              <p className="admin-eyebrow">CUSTOMER DIRECTORY</p>
+              <h1>Your customer book</h1>
+              <p>Add customer details and find them quickly when they return.</p>
+            </div>
+            <div className="customer-count-card" aria-label={`${customers.length} saved customers`}>
+              <strong>{customers.length}</strong>
+              <span>{customers.length === 1 ? "customer saved" : "customers saved"}</span>
+            </div>
+          </section>
+
+          {(error || message) && (
+            <div className="admin-feedback">
+              {error && <p className="err" role="alert">{error}</p>}
+              {message && <p className="okmsg" role="status">{message}</p>}
+            </div>
+          )}
+
+          <section className="admin-section" aria-labelledby="add-customer-heading">
+            <div className="admin-section-heading">
+              <div>
+                <h2 id="add-customer-heading">Add a customer</h2>
+                <p>Save their contact details and preferred metal.</p>
+              </div>
+            </div>
+            <form className="cform" onSubmit={addCustomer}>
+              <div className="admin-field">
+                <label htmlFor="customer-name">Customer name</label>
+                <input
+                  id="customer-name"
+                  autoComplete="name"
+                  minLength="2"
+                  placeholder="e.g. Ananya Sharma"
+                  required
+                  value={form.name}
+                  onChange={(event) => setForm({ ...form, name: event.target.value })}
+                />
+              </div>
+              <div className="admin-field">
+                <label htmlFor="customer-mobile">Mobile number</label>
+                <input
+                  id="customer-mobile"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  pattern="[6-9][0-9]{9}"
+                  placeholder="10-digit mobile number"
+                  required
+                  value={form.mobile}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      mobile: event.target.value.replace(/\D/g, "").slice(0, 10),
+                    })
+                  }
+                />
+                <small>Indian mobile number, without country code.</small>
+              </div>
+              <div className="admin-field">
+                <label htmlFor="customer-metal">Preferred metal</label>
+                <select
+                  id="customer-metal"
+                  value={form.metal}
+                  onChange={(event) => {
+                    const metal = event.target.value;
+                    setForm({ ...form, metal, quality: QUALITIES[metal][0] });
+                  }}
+                >
+                  {METALS.map((metal) => <option key={metal}>{metal}</option>)}
+                </select>
+              </div>
+              <div className="admin-field">
+                <label htmlFor="customer-quality">Quality</label>
+                <select
+                  id="customer-quality"
+                  value={form.quality}
+                  onChange={(event) => setForm({ ...form, quality: event.target.value })}
+                >
+                  {QUALITIES[form.metal].map((quality) => (
+                    <option key={quality}>{quality}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="admin-field">
+                <label htmlFor="customer-weight">Weight <span>(grams)</span></label>
+                <input
+                  id="customer-weight"
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="e.g. 10"
+                  required
+                  value={form.weight}
+                  onChange={(event) => setForm({ ...form, weight: event.target.value })}
+                />
+              </div>
+              <div className="admin-field full">
+                <label htmlFor="customer-address">Address</label>
+                <textarea
+                  id="customer-address"
+                  autoComplete="street-address"
+                  placeholder="Street, area, city"
+                  rows="2"
+                  required
+                  value={form.address}
+                  onChange={(event) => setForm({ ...form, address: event.target.value })}
+                />
+              </div>
+              <div className="admin-form-actions full">
+                <span>All fields are required.</span>
+                <button className="btn" type="submit" disabled={isSaving}>
+                  {isSaving ? "Saving customer…" : "Add customer"}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="admin-section customer-section" aria-labelledby="customer-list-heading">
+            <div className="admin-section-heading customer-list-heading">
+              <div>
+                <h2 id="customer-list-heading">Saved customers</h2>
+                <p>
+                  {search
+                    ? `${filteredCustomers.length} of ${customers.length} shown`
+                    : "Search by name, mobile, or address."}
+                </p>
+              </div>
+              {customers.length > 0 && (
+                <div className="customer-search">
+                  <label htmlFor="customer-search">Search customers</label>
+                  <input
+                    id="customer-search"
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Name, mobile, or address"
+                  />
+                </div>
+              )}
+            </div>
+
+            {customers.length === 0 ? (
+              <div className="customer-empty">
+                <span className="empty-icon" aria-hidden="true">＋</span>
+                <strong>Your customer book is ready</strong>
+                <p>Add your first customer using the form above.</p>
+              </div>
+            ) : filteredCustomers.length === 0 ? (
+              <div className="customer-empty">
+                <strong>No customers found</strong>
+                <p>Try a different name, mobile number, or address.</p>
+              </div>
+            ) : (
+              <div className="customer-table-wrap">
+                <table className="customer-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Customer</th>
+                      <th scope="col">Mobile</th>
+                      <th scope="col">Address</th>
+                      <th scope="col">Metal &amp; quality</th>
+                      <th scope="col">Weight</th>
+                      <th scope="col"><span className="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredCustomers.map((customer) => (
+                      <tr key={customer.id}>
+                        <td className="customer-name-cell">{customer.name}</td>
+                        <td><a href={`tel:${customer.mobile}`}>{customer.mobile}</a></td>
+                        <td className="customer-address-cell">{customer.address}</td>
+                        <td>
+                          <span className="customer-metal">{customer.metal}</span>
+                          <small className="customer-quality">{customer.quality}</small>
+                        </td>
+                        <td className="customer-weight">{customer.weight} g</td>
+                        <td>
+                          <button
+                            className="btn small danger"
+                            type="button"
+                            onClick={() => removeCustomer(customer)}
+                            disabled={deletingId === customer.id}
+                          >
+                            {deletingId === customer.id ? "Deleting…" : "Delete"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
       )}
     </main>
   );
