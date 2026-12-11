@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { isAuthed } from "@/lib/auth";
 import { addCustomer, deleteCustomer, listCustomers } from "@/lib/store";
-import { METALS, QUALITIES } from "@/lib/metals";
+import { METALS } from "@/lib/metals";
 
 export const dynamic = "force-dynamic";
 
@@ -44,8 +44,12 @@ export async function POST(request) {
     typeof body.mobile === "string" ? body.mobile.replace(/\D/g, "") : "";
   const address = typeof body.address === "string" ? body.address.trim() : "";
   const metal = body.metal;
-  const quality = body.quality;
+  const productName =
+    typeof body.productName === "string" ? body.productName.trim() : "";
   const weight = Number(body.weight);
+  const priceProvided =
+    body.price !== null && body.price !== undefined && body.price !== "";
+  const price = priceProvided ? Number(body.price) : null;
 
   if (name.length < 2) {
     return NextResponse.json(
@@ -65,18 +69,29 @@ export async function POST(request) {
       { status: 400 },
     );
   }
-  if (!METALS.includes(metal)) {
-    return NextResponse.json({ error: "Choose Gold or Silver." }, { status: 400 });
-  }
-  if (!QUALITIES[metal].includes(quality)) {
+  if (productName.length < 2) {
     return NextResponse.json(
-      { error: "Choose a quality that matches the selected metal." },
+      { error: "Product name must be at least 2 characters." },
       { status: 400 },
     );
+  }
+  if (!METALS.includes(metal)) {
+    return NextResponse.json({ error: "Choose Gold or Silver." }, { status: 400 });
   }
   if (!Number.isFinite(weight) || weight <= 0) {
     return NextResponse.json(
       { error: "Weight must be a number greater than 0." },
+      { status: 400 },
+    );
+  }
+  if (
+    priceProvided &&
+    ((typeof body.price !== "number" && typeof body.price !== "string") ||
+      !Number.isFinite(price) ||
+      price <= 0)
+  ) {
+    return NextResponse.json(
+      { error: "Price must be greater than 0 or left blank." },
       { status: 400 },
     );
   }
@@ -88,8 +103,9 @@ export async function POST(request) {
     mobile,
     address,
     metal,
-    quality,
+    productName,
     weight,
+    price,
   };
 
   try {

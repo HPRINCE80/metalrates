@@ -1,15 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { METALS, QUALITIES } from "@/lib/metals";
+import { METALS } from "@/lib/metals";
+
+const formatPrice = (price) =>
+  price == null
+    ? "—"
+    : new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 2,
+      }).format(price);
 
 const emptyForm = {
   name: "",
   mobile: "",
   address: "",
   metal: METALS[0],
-  quality: QUALITIES[METALS[0]][0],
+  productName: "",
   weight: "",
+  price: "",
 };
 
 export default function AdminPage() {
@@ -118,7 +128,11 @@ export default function AdminPage() {
       const response = await fetch("/api/customers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, weight: Number(form.weight) }),
+        body: JSON.stringify({
+          ...form,
+          weight: Number(form.weight),
+          price: form.price === "" ? null : Number(form.price),
+        }),
       });
       if (handleUnauthorized(response)) return;
       const data = await response.json();
@@ -160,8 +174,10 @@ export default function AdminPage() {
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const filteredCustomers = customers.filter((customer) =>
-    [customer.name, customer.mobile, customer.address]
-      .some((value) => value.toLocaleLowerCase().includes(normalizedSearch)),
+    [customer.name, customer.mobile, customer.address, customer.productName]
+      .some((value) =>
+        String(value || "").toLocaleLowerCase().includes(normalizedSearch),
+      ),
   );
 
   return (
@@ -195,7 +211,7 @@ export default function AdminPage() {
           <p className="admin-eyebrow">PRIVATE WORKSPACE</p>
           <h1>Welcome back</h1>
           <p className="passcode-copy">
-            Enter your passcode to open your customer book.
+              Enter your passcode to open your customer book.
           </p>
           <form className="passcode-form" onSubmit={unlock}>
             <label htmlFor="admin-passcode">Admin passcode</label>
@@ -240,7 +256,7 @@ export default function AdminPage() {
             <div className="admin-section-heading">
               <div>
                 <h2 id="add-customer-heading">Add a customer</h2>
-                <p>Save their contact details and preferred metal.</p>
+                <p>Save their contact details, product, and optional price.</p>
               </div>
             </div>
             <form className="cform" onSubmit={addCustomer}>
@@ -277,29 +293,27 @@ export default function AdminPage() {
                 <small>Indian mobile number, without country code.</small>
               </div>
               <div className="admin-field">
-                <label htmlFor="customer-metal">Preferred metal</label>
+                <label htmlFor="customer-metal">Metal</label>
                 <select
                   id="customer-metal"
                   value={form.metal}
-                  onChange={(event) => {
-                    const metal = event.target.value;
-                    setForm({ ...form, metal, quality: QUALITIES[metal][0] });
-                  }}
+                  onChange={(event) => setForm({ ...form, metal: event.target.value })}
                 >
                   {METALS.map((metal) => <option key={metal}>{metal}</option>)}
                 </select>
               </div>
               <div className="admin-field">
-                <label htmlFor="customer-quality">Quality</label>
-                <select
-                  id="customer-quality"
-                  value={form.quality}
-                  onChange={(event) => setForm({ ...form, quality: event.target.value })}
-                >
-                  {QUALITIES[form.metal].map((quality) => (
-                    <option key={quality}>{quality}</option>
-                  ))}
-                </select>
+                <label htmlFor="customer-product">Product name</label>
+                <input
+                  id="customer-product"
+                  minLength="2"
+                  placeholder="e.g. Gold chain, silver ring"
+                  required
+                  value={form.productName}
+                  onChange={(event) =>
+                    setForm({ ...form, productName: event.target.value })
+                  }
+                />
               </div>
               <div className="admin-field">
                 <label htmlFor="customer-weight">Weight <span>(grams)</span></label>
@@ -315,6 +329,20 @@ export default function AdminPage() {
                   onChange={(event) => setForm({ ...form, weight: event.target.value })}
                 />
               </div>
+              <div className="admin-field">
+                <label htmlFor="customer-price">Price <span>(INR, optional)</span></label>
+                <input
+                  id="customer-price"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="Enter product price"
+                  value={form.price}
+                  onChange={(event) => setForm({ ...form, price: event.target.value })}
+                />
+                <small>Enter the full product price, if known.</small>
+              </div>
               <div className="admin-field full">
                 <label htmlFor="customer-address">Address</label>
                 <textarea
@@ -328,7 +356,7 @@ export default function AdminPage() {
                 />
               </div>
               <div className="admin-form-actions full">
-                <span>All fields are required.</span>
+                <span>Price is optional; all other fields are required.</span>
                 <button className="btn" type="submit" disabled={isSaving}>
                   {isSaving ? "Saving customer…" : "Add customer"}
                 </button>
@@ -343,7 +371,7 @@ export default function AdminPage() {
                 <p>
                   {search
                     ? `${filteredCustomers.length} of ${customers.length} shown`
-                    : "Search by name, mobile, or address."}
+                    : "Search by name, mobile, product, or address."}
                 </p>
               </div>
               {customers.length > 0 && (
@@ -379,8 +407,10 @@ export default function AdminPage() {
                       <th scope="col">Customer</th>
                       <th scope="col">Mobile</th>
                       <th scope="col">Address</th>
-                      <th scope="col">Metal &amp; quality</th>
+                      <th scope="col">Metal</th>
+                      <th scope="col">Product</th>
                       <th scope="col">Weight</th>
+                      <th scope="col">Price</th>
                       <th scope="col"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
@@ -390,11 +420,10 @@ export default function AdminPage() {
                         <td className="customer-name-cell">{customer.name}</td>
                         <td><a href={`tel:${customer.mobile}`}>{customer.mobile}</a></td>
                         <td className="customer-address-cell">{customer.address}</td>
-                        <td>
-                          <span className="customer-metal">{customer.metal}</span>
-                          <small className="customer-quality">{customer.quality}</small>
-                        </td>
+                        <td><span className="customer-metal">{customer.metal}</span></td>
+                        <td className="customer-product-cell">{customer.productName || "—"}</td>
                         <td className="customer-weight">{customer.weight} g</td>
+                        <td className="customer-price">{formatPrice(customer.price)}</td>
                         <td>
                           <button
                             className="btn small danger"

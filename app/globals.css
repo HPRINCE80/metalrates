@@ -188,10 +188,11 @@ label{font-size:13px;font-weight:600;display:block;margin-bottom:4px}
 .customer-table a:hover{text-decoration:underline}
 .customer-name-cell{min-width:140px;font-weight:600}
 .customer-address-cell{max-width:240px;overflow-wrap:anywhere;color:var(--mute)}
-.customer-metal,.customer-quality{display:block}
+.customer-metal{display:block}
 .customer-metal{font-weight:600}
-.customer-quality{margin-top:2px;color:var(--mute);font-size:11px}
+.customer-product-cell{min-width:130px}
 .customer-weight{white-space:nowrap;font-variant-numeric:tabular-nums}
+.customer-price{white-space:nowrap;color:var(--up);font-variant-numeric:tabular-nums}
 .btn.danger{border-color:#74403f;background:transparent;color:#ff8b86}
 .btn.danger:hover{border-color:var(--down);background:#401c1b}
 .customer-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:160px;padding:24px;text-align:center;border:1px dashed var(--line);border-radius:9px}
