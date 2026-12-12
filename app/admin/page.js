@@ -39,6 +39,13 @@ const inr = (value) =>
         maximumFractionDigits: 2,
       }).format(value);
 
+const dateInputValue = (date = new Date()) =>
+  [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+
 const latestSale = (customer) => {
   if (customer.sales?.length) return customer.sales[0];
   if (customer.productName) {
@@ -58,12 +65,16 @@ const latestSale = (customer) => {
   return null;
 };
 
+const customerSales = (customer) =>
+  customer.sales?.length ? customer.sales : [latestSale(customer)].filter(Boolean);
+
 export default function AdminPage() {
   const [customers, setCustomers] = useState([]);
   const [unlocked, setUnlocked] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [search, setSearch] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("all");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -174,6 +185,7 @@ export default function AdminPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          paidAmount: form.transactionType === "loan" ? 0 : Number(form.paidAmount || 0),
           weight: Number(form.weight),
           price: form.price === "" ? null : Number(form.price),
         }),
@@ -254,19 +266,40 @@ export default function AdminPage() {
   }
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
+  const todayDate = dateInputValue();
   const filteredCustomers = customers.filter((customer) =>
+    (customerFilter === "all" ||
+      customerSales(customer).some((sale) => {
+        const hasBalance = Number(sale.remainingAmount) > 0;
+        if (customerFilter === "due") return hasBalance;
+        return hasBalance && sale.commitmentDate && sale.commitmentDate < todayDate;
+      })) &&
     [
       customer.name,
       customer.mobile,
       customer.address,
       customer.productName,
-      ...(customer.sales?.flatMap((sale) =>
+      ...customerSales(customer).flatMap((sale) =>
         [sale.productName, sale.metal, sale.note, sale.commitmentDate],
-      ) || []),
+      ),
     ].some((value) =>
       String(value || "").toLocaleLowerCase().includes(normalizedSearch),
     ),
   );
+  const matchedCustomer = form.mobile.length === 10
+    ? customers.find((customer) => customer.mobile === form.mobile)
+    : null;
+  const outstandingCustomers = customers.filter((customer) =>
+    customerSales(customer).some((sale) => Number(sale.remainingAmount) > 0),
+  ).length;
+  const overdueCustomers = customers.filter((customer) =>
+    customerSales(customer).some(
+      (sale) =>
+        Number(sale.remainingAmount) > 0 &&
+        sale.commitmentDate &&
+        sale.commitmentDate < todayDate,
+    ),
+  ).length;
 
   return (
     <main className="wrap admin-wrap">
@@ -344,7 +377,11 @@ export default function AdminPage() {
             <div className="admin-section-heading">
               <div>
                 <h2 id="add-customer-heading">Add sale / customer</h2>
-                <p>Save customer details and add a purchase to their history.</p>
+                <p>
+                  {form.transactionType === "loan"
+                    ? "Record metal kept as collateral, loan principal, and interest terms."
+                    : "Save customer details and add a product purchase to their history."}
+                </p>
               </div>
             </div>
             <form className="cform" onSubmit={addCustomer}>
@@ -389,7 +426,26 @@ export default function AdminPage() {
                     })
                   }
                 />
-                <small>Indian mobile number, without country code.</small>
+                {matchedCustomer ? (
+                  <small className="customer-match">
+                    Found {matchedCustomer.name}. This transaction will be added to their history.
+                    {" "}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          name: matchedCustomer.name,
+                          address: matchedCustomer.address,
+                        })
+                      }
+                    >
+                      Use saved details
+                    </button>
+                  </small>
+                ) : (
+                  <small>Indian mobile number, without country code.</small>
+                )}
               </div>
               <div className="admin-field">
                 <label htmlFor="customer-metal">Metal</label>
@@ -403,6 +459,10 @@ export default function AdminPage() {
               </div>
               {form.transactionType === "loan" && (
                 <>
+                  <p className="loan-help full">
+                    Interest is simple annual interest. On repayments, accrued interest is paid first,
+                    then the remaining amount reduces principal.
+                  </p>
                   <div className="admin-field">
                     <label htmlFor="principal-amount">Loan principal <span>(INR)</span></label>
                     <input
@@ -448,11 +508,15 @@ export default function AdminPage() {
                 </>
               )}
               <div className="admin-field">
-                <label htmlFor="customer-product">Product name</label>
+                <label htmlFor="customer-product">
+                  {form.transactionType === "loan" ? "Collateral item" : "Product name"}
+                </label>
                 <input
                   id="customer-product"
                   minLength="2"
-                  placeholder="e.g. Gold chain, silver ring"
+                  placeholder={form.transactionType === "loan"
+                    ? "e.g. Gold chain kept as collateral"
+                    : "e.g. Gold chain, silver ring"}
                   required
                   value={form.productName}
                   onChange={(event) =>
@@ -461,7 +525,9 @@ export default function AdminPage() {
                 />
               </div>
               <div className="admin-field">
-                <label htmlFor="customer-weight">Weight <span>(grams)</span></label>
+                <label htmlFor="customer-weight">
+                  {form.transactionType === "loan" ? "Collateral weight" : "Weight"} <span>(grams)</span>
+                </label>
                 <input
                   id="customer-weight"
                   type="number"
@@ -474,7 +540,8 @@ export default function AdminPage() {
                   onChange={(event) => setForm({ ...form, weight: event.target.value })}
                 />
               </div>
-              <div className="admin-field">
+              {form.transactionType === "sale" && (
+                <div className="admin-field">
                 <label htmlFor="customer-price">Price <span>(INR, optional)</span></label>
                 <input
                   id="customer-price"
@@ -487,34 +554,44 @@ export default function AdminPage() {
                   onChange={(event) => setForm({ ...form, price: event.target.value })}
                 />
                 <small>Enter the full product price, if known.</small>
-              </div>
-              <div className="admin-field">
-                <label htmlFor="paid-amount">Paid amount <span>(INR)</span></label>
-                <input
-                  id="paid-amount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  placeholder="Amount received"
-                  value={form.paidAmount}
-                  onChange={(event) => setForm({ ...form, paidAmount: event.target.value })}
-                />
-              </div>
-              <div className="admin-field">
-                <label htmlFor="commitment-date">Payment commitment date</label>
-                <input
-                  id="commitment-date"
-                  type="date"
-                  value={form.commitmentDate}
-                  onChange={(event) => setForm({ ...form, commitmentDate: event.target.value })}
-                />
-              </div>
+                </div>
+              )}
+              {form.transactionType === "sale" && (
+                <>
+                  <div className="admin-field">
+                    <label htmlFor="paid-amount">Amount received <span>(INR)</span></label>
+                    <input
+                      id="paid-amount"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="Amount received"
+                      value={form.paidAmount}
+                      onChange={(event) => setForm({ ...form, paidAmount: event.target.value })}
+                    />
+                    <small>Leave blank if no payment has been received yet.</small>
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor="commitment-date">Payment due date</label>
+                    <input
+                      id="commitment-date"
+                      type="date"
+                      value={form.commitmentDate}
+                      onChange={(event) => setForm({ ...form, commitmentDate: event.target.value })}
+                    />
+                  </div>
+                </>
+              )}
               <div className="admin-field full">
-                <label htmlFor="sale-note">Sale note / commitment</label>
+                <label htmlFor="sale-note">
+                  {form.transactionType === "loan" ? "Collateral / loan notes" : "Sale note / commitment"}
+                </label>
                 <textarea
                   id="sale-note"
-                  placeholder="Example: ₹20,000 due after 15 days"
+                  placeholder={form.transactionType === "loan"
+                    ? "Add collateral description or agreement notes"
+                    : "Example: ₹20,000 due after 15 days"}
                   rows="2"
                   value={form.saleNote}
                   onChange={(event) => setForm({ ...form, saleNote: event.target.value })}
@@ -533,9 +610,17 @@ export default function AdminPage() {
                 />
               </div>
               <div className="admin-form-actions full">
-                <span>If the mobile number exists, this purchase will be added to that customer's history.</span>
+                <span>
+                  {matchedCustomer
+                    ? "This record will be added to the existing customer's history."
+                    : "An existing mobile number automatically keeps all records together."}
+                </span>
                 <button className="btn" type="submit" disabled={isSaving}>
-                  {isSaving ? "Saving sale…" : "Save sale"}
+                  {isSaving
+                    ? "Saving…"
+                    : form.transactionType === "loan"
+                      ? "Save loan"
+                      : "Save sale"}
                 </button>
               </div>
             </form>
@@ -548,7 +633,7 @@ export default function AdminPage() {
                 <p>
                   {search
                     ? `${filteredCustomers.length} of ${customers.length} shown`
-                    : "Search by name, mobile, product, or address."}
+                    : `${customers.length} customers · ${outstandingCustomers} with balance · ${overdueCustomers} overdue`}
                 </p>
               </div>
               {customers.length > 0 && (
@@ -559,11 +644,30 @@ export default function AdminPage() {
                     type="search"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Name, mobile, or address"
+                    placeholder="Name, mobile, product, or address"
                   />
                 </div>
               )}
             </div>
+            {customers.length > 0 && (
+              <div className="customer-filters" role="group" aria-label="Filter customers">
+                {[
+                  { id: "all", label: `All (${customers.length})` },
+                  { id: "due", label: `With balance (${outstandingCustomers})` },
+                  { id: "overdue", label: `Overdue (${overdueCustomers})` },
+                ].map((filter) => (
+                  <button
+                    className={customerFilter === filter.id ? "filter-chip active" : "filter-chip"}
+                    type="button"
+                    key={filter.id}
+                    aria-pressed={customerFilter === filter.id}
+                    onClick={() => setCustomerFilter(filter.id)}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {customers.length === 0 ? (
               <div className="customer-empty">
@@ -573,8 +677,18 @@ export default function AdminPage() {
               </div>
             ) : filteredCustomers.length === 0 ? (
               <div className="customer-empty">
-                <strong>No customers found</strong>
-                <p>Try a different name, mobile number, or address.</p>
+                <strong>
+                  {customerFilter === "overdue"
+                    ? "No overdue balances"
+                    : customerFilter === "due"
+                      ? "No customers with a balance"
+                      : "No customers found"}
+                </strong>
+                <p>
+                  {customerFilter === "all"
+                    ? "Try a different name, mobile number, product, or address."
+                    : "Choose All customers to view the full customer book."}
+                </p>
               </div>
             ) : (
               <div className="customer-table-wrap">
@@ -584,7 +698,7 @@ export default function AdminPage() {
                       <th scope="col">Customer</th>
                       <th scope="col">Mobile</th>
                       <th scope="col">Address</th>
-                      <th scope="col">Latest sale</th>
+                      <th scope="col">Latest transaction</th>
                       <th scope="col">Paid</th>
                       <th scope="col">Remaining</th>
                       <th scope="col">Commitment</th>
@@ -594,7 +708,7 @@ export default function AdminPage() {
                   <tbody>
                     {filteredCustomers.map((customer) => {
                       const sale = latestSale(customer);
-                      const allSales = customer.sales?.length ? customer.sales : (sale ? [sale] : []);
+                      const allSales = customerSales(customer);
                       return (
                         <Fragment key={customer.id}>
                           <tr key={customer.id}>
@@ -700,17 +814,20 @@ export default function AdminPage() {
                                               type="number"
                                               min="0.01"
                                               step="0.01"
+                                              aria-label="Payment amount in rupees"
                                               placeholder="Payment amount"
                                               value={payment.amount}
                                               onChange={(event) => setPayment({ ...payment, amount: event.target.value })}
                                             />
                                             <input
                                               type="date"
+                                              aria-label="Payment date"
                                               value={payment.paidAt}
                                               onChange={(event) => setPayment({ ...payment, paidAt: event.target.value })}
                                             />
                                             <input
                                               type="text"
+                                              aria-label="Payment note"
                                               placeholder="Payment note"
                                               value={payment.note}
                                               onChange={(event) => setPayment({ ...payment, note: event.target.value })}
@@ -738,7 +855,7 @@ export default function AdminPage() {
                                             onClick={() => setPayment({
                                               saleId: historySale.id,
                                               amount: "",
-                                              paidAt: "",
+                                            paidAt: dateInputValue(),
                                               note: "",
                                             })}
                                           >

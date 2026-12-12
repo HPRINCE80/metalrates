@@ -212,6 +212,14 @@ label{font-size:13px;font-weight:600;display:block;margin-bottom:4px}
 .payment-history p{margin:5px 0;color:var(--mute);font-size:11px}
 .payment-form{display:grid;grid-template-columns:minmax(120px,.7fr) minmax(130px,.7fr) minmax(150px,1fr) auto auto;gap:7px;margin-top:10px}
 .payment-form input{min-width:0;background:#16262a;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font:inherit;font-size:12px}
+.customer-match{color:var(--up)!important}
+.customer-match button{border:0;background:none;color:var(--up);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+.loan-help{margin:0;color:var(--mute);font-size:11px}
+.customer-filters{display:flex;flex-wrap:wrap;gap:7px;margin:-3px 0 12px}
+.filter-chip{border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--mute);padding:7px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.filter-chip:hover,.filter-chip.active{border-color:var(--accent);background:#143026;color:var(--up)}
+.btn:hover:not(:disabled){filter:brightness(1.12)}
+.customer-entry,.filter-chip,.btn,.refresh-button,.share-button,.preset,.metal-card{touch-action:manipulation}
 .btn.danger{border-color:#74403f;background:transparent;color:#ff8b86}
 .btn.danger:hover{border-color:var(--down);background:#401c1b}
 .customer-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:160px;padding:24px;text-align:center;border:1px dashed var(--line);border-radius:9px}
@@ -222,3 +230,4 @@ label{font-size:13px;font-weight:600;display:block;margin-bottom:4px}
 @media(max-width:700px){.header-actions{gap:10px}.admin-page-heading{align-items:flex-start}.admin-section{padding:13px}.cform{gap:10px}.customer-search{width:100%}}
 @media(max-width:520px){.header-actions{width:100%;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}.admin-topbar{align-items:flex-start}.admin-topbar-actions{flex-wrap:wrap;justify-content:flex-end}.admin-topbar-actions .btn{padding:8px 10px;font-size:12px}.passcode-card{margin:25px auto}.admin-page-heading{flex-direction:column;gap:12px;padding:22px 0 16px}.customer-count-card{align-self:flex-start}.admin-form-actions{align-items:stretch;flex-direction:column}.admin-form-actions .btn{width:100%}.customer-list-heading{align-items:stretch;flex-direction:column}}
 .sale-card-heading{flex-direction:column}.sale-amounts{width:100%;justify-content:space-between}.payment-history li{grid-template-columns:80px 110px 1fr}.payment-form{grid-template-columns:1fr}.payment-form .btn{width:100%}
+@media(max-width:520px){.customer-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.filter-chip{padding:8px 5px;font-size:11px}.admin-field.full{grid-column:auto}.cform .full{grid-column:1/-1}}
