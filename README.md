@@ -21,4 +21,9 @@ Open http://localhost:3000. Without a key, the app runs in demo mode with drifti
 - Cache time / data source: `app/api/rates/route.js`
 
 ## Customer area (/admin)
-Set `ADMIN_PASSCODE` and `SESSION_SECRET` to enable the passcode-protected customer area. For deployment on Vercel, configure both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; local development stores customers in the ignored `data/customers.json` file.
+Set `ADMIN_PASSCODE` and `SESSION_SECRET` to enable the passcode-protected customer area.
+
+### MongoDB storage
+Set `MONGO_URI` to a MongoDB Atlas or MongoDB connection string. Optionally set `MONGO_DB_NAME` (default: `metalrates`). On Vercel, add both variables in Project Settings > Environment Variables and allow the deployed app IP/network in MongoDB Atlas.
+
+The app uses MongoDB for customer, sale, loan, commitment and payment records when `MONGO_URI` is configured. Upstash Redis is used as the next fallback, and local development falls back to `data/customers.json` when no database is configured.

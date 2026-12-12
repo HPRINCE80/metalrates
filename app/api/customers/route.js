@@ -19,6 +19,17 @@ function serverError(error) {
   if (error.message === "Database not configured") {
     return NextResponse.json({ error: "Database not configured" }, { status: 500 });
   }
+
+  function accruedSimpleInterest(sale, at = new Date()) {
+    if (sale.transactionType !== "loan") return 0;
+    const principal = Number(sale.remainingPrincipal);
+    if (!Number.isFinite(principal) || principal <= 0) return 0;
+    const rate = Number(sale.interestRate);
+    const start = new Date(`${sale.loanStartDate || sale.soldAt.slice(0, 10)}T12:00:00.000Z`);
+    if (!Number.isFinite(rate) || !Number.isFinite(start.getTime())) return 0;
+    const days = Math.max(0, Math.floor((at.getTime() - start.getTime()) / 86400000));
+    return principal * rate * days / (365 * 100);
+  }
   return NextResponse.json({ error: "Unable to access customers" }, { status: 500 });
 }
 
@@ -64,6 +75,16 @@ export async function POST(request) {
     typeof body.commitmentDate === "string" ? body.commitmentDate : "";
   const saleNote =
     typeof body.saleNote === "string" ? body.saleNote.trim() : "";
+  const transactionType =
+    body.transactionType === "loan" ? "loan" : "sale";
+  const interestRate =
+    transactionType === "loan" ? Number(body.interestRate) : 0;
+  const principalAmount =
+    transactionType === "loan" ? Number(body.principalAmount) : price;
+  const loanStartDate =
+    typeof body.loanStartDate === "string" ? body.loanStartDate : "";
+  const loanDueDate =
+    typeof body.loanDueDate === "string" ? body.loanDueDate : commitmentDate;
 
   if (name.length < 2) {
     return NextResponse.json(
@@ -127,6 +148,41 @@ export async function POST(request) {
       { status: 400 },
     );
   }
+  if (transactionType === "loan") {
+    if (
+      !Number.isFinite(principalAmount) ||
+      principalAmount <= 0
+    ) {
+      return NextResponse.json(
+        { error: "Loan principal must be greater than 0." },
+        { status: 400 },
+      );
+    }
+    if (
+      !Number.isFinite(interestRate) ||
+      interestRate < 0
+    ) {
+      return NextResponse.json(
+        { error: "Enter a valid annual simple interest rate." },
+        { status: 400 },
+      );
+    }
+    if (
+      (loanStartDate && !/^\d{4}-\d{2}-\d{2}$/.test(loanStartDate)) ||
+      (loanDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(loanDueDate))
+    ) {
+      return NextResponse.json(
+        { error: "Enter valid loan start and due dates." },
+        { status: 400 },
+      );
+    }
+    if (paidAmount > principalAmount) {
+      return NextResponse.json(
+        { error: "Initial payment cannot be more than the loan principal." },
+        { status: 400 },
+      );
+    }
+  }
 
   try {
     const now = new Date().toISOString();
@@ -135,13 +191,29 @@ export async function POST(request) {
     const sale = {
       id: randomUUID(),
       soldAt: now,
+      transactionType,
       metal,
       productName,
       weight,
-      totalAmount: price,
-      paidAmount,
-      remainingAmount: price == null ? null : Math.max(0, price - paidAmount),
-      commitmentDate: commitmentDate || null,
+      totalAmount: transactionType === "loan" ? principalAmount : price,
+      principalAmount: transactionType === "loan" ? principalAmount : null,
+      interestRate: transactionType === "loan" ? interestRate : null,
+      interestType: transactionType === "loan" ? "simple-annual" : null,
+      loanStartDate: transactionType === "loan" ? (loanStartDate || now.slice(0, 10)) : null,
+      loanDueDate: transactionType === "loan" ? (loanDueDate || null) : null,
+      principalPaid: transactionType === "loan" ? Math.min(principalAmount, paidAmount) : null,
+      interestPaid: transactionType === "loan" ? 0 : null,
+      remainingPrincipal:
+        transactionType === "loan" ? Math.max(0, principalAmount - paidAmount) : null,
+      remainingInterest: transactionType === "loan" ? 0 : null,
+      paidAmount: transactionType === "loan" ? Math.min(principalAmount, paidAmount) : paidAmount,
+      remainingAmount:
+        transactionType === "loan"
+          ? Math.max(0, principalAmount - paidAmount)
+          : price == null
+            ? null
+            : Math.max(0, price - paidAmount),
+      commitmentDate: commitmentDate || (transactionType === "loan" ? loanDueDate : null),
       note: saleNote,
       payments: paidAmount > 0
         ? [{ id: randomUUID(), paidAt: now, amount: paidAmount, note: "Initial payment" }]
@@ -220,6 +292,70 @@ export async function PATCH(request) {
       return NextResponse.json({ error: "Sale not found." }, { status: 404 });
     }
     const sale = sales[saleIndex];
+    if (sale.transactionType === "loan") {
+      const paymentDate = paidAt ? new Date(paidAt) : new Date();
+      const remainingPrincipal = Number(sale.remainingPrincipal ?? sale.principalAmount);
+      if (!Number.isFinite(remainingPrincipal) || remainingPrincipal <= 0) {
+        return NextResponse.json(
+          { error: "This loan principal has already been paid." },
+          { status: 400 },
+        );
+      }
+      const accruedInterest = accruedSimpleInterest(
+        { ...sale, remainingPrincipal },
+        paymentDate,
+      );
+      const remainingInterest = Math.max(
+        0,
+        accruedInterest - Number(sale.interestPaid || 0),
+      );
+      const totalDue = remainingPrincipal + remainingInterest;
+      if (amount > totalDue) {
+        return NextResponse.json(
+          { error: "Payment cannot be more than principal plus interest due." },
+          { status: 400 },
+        );
+      }
+
+      const interestAmount = Math.min(amount, remainingInterest);
+      const principalAmountPaid = amount - interestAmount;
+      const interestPaid = Number(sale.interestPaid || 0) + interestAmount;
+      const principalPaid =
+        Number(sale.principalPaid || 0) + principalAmountPaid;
+      const nextRemainingPrincipal =
+        Math.max(0, remainingPrincipal - principalAmountPaid);
+      const nextRemainingInterest =
+        Math.max(0, remainingInterest - interestAmount);
+      const updatedSale = {
+        ...sale,
+        principalPaid,
+        interestPaid,
+        remainingPrincipal: nextRemainingPrincipal,
+        remainingInterest: nextRemainingInterest,
+        paidAmount: principalPaid + interestPaid,
+        remainingAmount: nextRemainingPrincipal + nextRemainingInterest,
+        payments: [
+          ...(sale.payments || []),
+          {
+            id: randomUUID(),
+            paidAt,
+            amount,
+            principalAmount: principalAmountPaid,
+            interestAmount,
+            note,
+          },
+        ],
+      };
+      const updatedCustomer = {
+        ...customer,
+        updatedAt: new Date().toISOString(),
+        sales: sales.map((item, index) =>
+          index === saleIndex ? updatedSale : item),
+      };
+      await updateCustomer(updatedCustomer);
+      return NextResponse.json({ customer: updatedCustomer, sale: updatedSale });
+    }
+
     if (sale.remainingAmount != null && amount > sale.remainingAmount) {
       return NextResponse.json(
         { error: "Payment cannot be more than the remaining amount." },

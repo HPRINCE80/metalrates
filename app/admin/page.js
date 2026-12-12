@@ -23,6 +23,11 @@ const emptyForm = {
   paidAmount: "",
   commitmentDate: "",
   saleNote: "",
+  transactionType: "sale",
+  principalAmount: "",
+  interestRate: "",
+  loanStartDate: "",
+  loanDueDate: "",
 };
 
 const inr = (value) =>
@@ -343,6 +348,17 @@ export default function AdminPage() {
               </div>
             </div>
             <form className="cform" onSubmit={addCustomer}>
+              <div className="admin-field full">
+                <label htmlFor="transaction-type">Transaction type</label>
+                <select
+                  id="transaction-type"
+                  value={form.transactionType}
+                  onChange={(event) => setForm({ ...form, transactionType: event.target.value })}
+                >
+                  <option value="sale">Product sale / purchase</option>
+                  <option value="loan">Metal girvi / interest loan</option>
+                </select>
+              </div>
               <div className="admin-field">
                 <label htmlFor="customer-name">Customer name</label>
                 <input
@@ -385,6 +401,52 @@ export default function AdminPage() {
                   {METALS.map((metal) => <option key={metal}>{metal}</option>)}
                 </select>
               </div>
+              {form.transactionType === "loan" && (
+                <>
+                  <div className="admin-field">
+                    <label htmlFor="principal-amount">Loan principal <span>(INR)</span></label>
+                    <input
+                      id="principal-amount"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      required
+                      value={form.principalAmount}
+                      onChange={(event) => setForm({ ...form, principalAmount: event.target.value })}
+                    />
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor="interest-rate">Annual simple interest <span>(%)</span></label>
+                    <input
+                      id="interest-rate"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={form.interestRate}
+                      onChange={(event) => setForm({ ...form, interestRate: event.target.value })}
+                    />
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor="loan-start-date">Loan start date</label>
+                    <input
+                      id="loan-start-date"
+                      type="date"
+                      value={form.loanStartDate}
+                      onChange={(event) => setForm({ ...form, loanStartDate: event.target.value })}
+                    />
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor="loan-due-date">Loan due date</label>
+                    <input
+                      id="loan-due-date"
+                      type="date"
+                      value={form.loanDueDate}
+                      onChange={(event) => setForm({ ...form, loanDueDate: event.target.value })}
+                    />
+                  </div>
+                </>
+              )}
               <div className="admin-field">
                 <label htmlFor="customer-product">Product name</label>
                 <input
@@ -544,7 +606,9 @@ export default function AdminPage() {
                             </td>
                             <td className="customer-price">{inr(sale?.paidAmount)}</td>
                             <td className={sale?.remainingAmount > 0 ? "customer-due" : "customer-price"}>
-                              {inr(sale?.remainingAmount)}
+                              {sale?.transactionType === "loan"
+                                ? `Principal ${inr(sale.remainingPrincipal)} · Interest ${inr(sale.remainingInterest)}`
+                                : inr(sale?.remainingAmount)}
                             </td>
                             <td>
                               {sale?.commitmentDate
@@ -588,7 +652,14 @@ export default function AdminPage() {
                                         <div className="sale-amounts">
                                           <span>Total <strong>{inr(historySale.totalAmount)}</strong></span>
                                           <span>Paid <strong>{inr(historySale.paidAmount)}</strong></span>
-                                          <span>Due <strong>{inr(historySale.remainingAmount)}</strong></span>
+                                          {historySale.transactionType === "loan" ? (
+                                            <>
+                                              <span>Principal due <strong>{inr(historySale.remainingPrincipal)}</strong></span>
+                                              <span>Interest due <strong>{inr(historySale.remainingInterest)}</strong></span>
+                                            </>
+                                          ) : (
+                                            <span>Due <strong>{inr(historySale.remainingAmount)}</strong></span>
+                                          )}
                                         </div>
                                       </div>
                                       {historySale.note && <p className="sale-note">{historySale.note}</p>}
@@ -609,7 +680,12 @@ export default function AdminPage() {
                                                     ? new Date(item.paidAt).toLocaleDateString("en-IN")
                                                     : "—"}
                                                 </span>
-                                                <span>{item.note || "Payment"}</span>
+                                                <span>
+                                                  {item.principalAmount != null
+                                                    ? `Principal ${inr(item.principalAmount)} · Interest ${inr(item.interestAmount)}`
+                                                    : (item.note || "Payment")}
+                                                  {item.note ? ` · ${item.note}` : ""}
+                                                </span>
                                               </li>
                                             ))}
                                           </ul>
