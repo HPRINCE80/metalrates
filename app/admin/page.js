@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { METALS } from "@/lib/metals";
 
 const formatPrice = (price) =>
@@ -20,6 +20,37 @@ const emptyForm = {
   productName: "",
   weight: "",
   price: "",
+  paidAmount: "",
+  commitmentDate: "",
+  saleNote: "",
+};
+
+const inr = (value) =>
+  value == null
+    ? "—"
+    : new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 2,
+      }).format(value);
+
+const latestSale = (customer) => {
+  if (customer.sales?.length) return customer.sales[0];
+  if (customer.productName) {
+    return {
+      id: "legacy",
+      soldAt: customer.createdAt,
+      metal: customer.metal,
+      productName: customer.productName,
+      weight: customer.weight,
+      totalAmount: customer.price,
+      paidAmount: customer.price,
+      remainingAmount: 0,
+      commitmentDate: null,
+      payments: [],
+    };
+  }
+  return null;
 };
 
 export default function AdminPage() {
@@ -34,6 +65,14 @@ export default function AdminPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isLocking, setIsLocking] = useState(false);
   const [deletingId, setDeletingId] = useState("");
+  const [expandedId, setExpandedId] = useState("");
+  const [payment, setPayment] = useState({
+    saleId: "",
+    amount: "",
+    paidAt: "",
+    note: "",
+  });
+  const [savingPayment, setSavingPayment] = useState(false);
 
   function lock() {
     setUnlocked(false);
@@ -138,9 +177,11 @@ export default function AdminPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to add customer.");
 
-      setCustomers((current) => [data.customer, ...current]);
+      setCustomers((current) =>
+        [data.customer, ...current.filter((saved) => saved.id !== data.customer.id)],
+      );
       setForm(emptyForm);
-      setMessage(`${data.customer.name} was added to your customer book.`);
+      setMessage(`Sale saved for ${data.customer.name}.`);
     } catch (err) {
       setError(err.message || "Unable to add customer.");
     } finally {
@@ -172,12 +213,54 @@ export default function AdminPage() {
     }
   }
 
+  async function recordPayment(customer, sale) {
+    if (!payment.amount || Number(payment.amount) <= 0) {
+      setError("Enter a valid payment amount.");
+      return;
+    }
+    setError("");
+    setMessage("");
+    setSavingPayment(true);
+    try {
+      const response = await fetch("/api/customers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: customer.id,
+          saleId: sale.id,
+          amount: Number(payment.amount),
+          paidAt: payment.paidAt,
+          note: payment.note,
+        }),
+      });
+      if (handleUnauthorized(response)) return;
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to record payment.");
+      setCustomers((current) =>
+        [data.customer, ...current.filter((saved) => saved.id !== customer.id)],
+      );
+      setPayment({ saleId: "", amount: "", paidAt: "", note: "" });
+      setMessage(`Payment recorded for ${customer.name}.`);
+    } catch (err) {
+      setError(err.message || "Unable to record payment.");
+    } finally {
+      setSavingPayment(false);
+    }
+  }
+
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const filteredCustomers = customers.filter((customer) =>
-    [customer.name, customer.mobile, customer.address, customer.productName]
-      .some((value) =>
-        String(value || "").toLocaleLowerCase().includes(normalizedSearch),
-      ),
+    [
+      customer.name,
+      customer.mobile,
+      customer.address,
+      customer.productName,
+      ...(customer.sales?.flatMap((sale) =>
+        [sale.productName, sale.metal, sale.note, sale.commitmentDate],
+      ) || []),
+    ].some((value) =>
+      String(value || "").toLocaleLowerCase().includes(normalizedSearch),
+    ),
   );
 
   return (
@@ -255,8 +338,8 @@ export default function AdminPage() {
           <section className="admin-section" aria-labelledby="add-customer-heading">
             <div className="admin-section-heading">
               <div>
-                <h2 id="add-customer-heading">Add a customer</h2>
-                <p>Save their contact details, product, and optional price.</p>
+                <h2 id="add-customer-heading">Add sale / customer</h2>
+                <p>Save customer details and add a purchase to their history.</p>
               </div>
             </div>
             <form className="cform" onSubmit={addCustomer}>
@@ -343,6 +426,38 @@ export default function AdminPage() {
                 />
                 <small>Enter the full product price, if known.</small>
               </div>
+              <div className="admin-field">
+                <label htmlFor="paid-amount">Paid amount <span>(INR)</span></label>
+                <input
+                  id="paid-amount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="Amount received"
+                  value={form.paidAmount}
+                  onChange={(event) => setForm({ ...form, paidAmount: event.target.value })}
+                />
+              </div>
+              <div className="admin-field">
+                <label htmlFor="commitment-date">Payment commitment date</label>
+                <input
+                  id="commitment-date"
+                  type="date"
+                  value={form.commitmentDate}
+                  onChange={(event) => setForm({ ...form, commitmentDate: event.target.value })}
+                />
+              </div>
+              <div className="admin-field full">
+                <label htmlFor="sale-note">Sale note / commitment</label>
+                <textarea
+                  id="sale-note"
+                  placeholder="Example: ₹20,000 due after 15 days"
+                  rows="2"
+                  value={form.saleNote}
+                  onChange={(event) => setForm({ ...form, saleNote: event.target.value })}
+                />
+              </div>
               <div className="admin-field full">
                 <label htmlFor="customer-address">Address</label>
                 <textarea
@@ -356,9 +471,9 @@ export default function AdminPage() {
                 />
               </div>
               <div className="admin-form-actions full">
-                <span>Price is optional; all other fields are required.</span>
+                <span>If the mobile number exists, this purchase will be added to that customer's history.</span>
                 <button className="btn" type="submit" disabled={isSaving}>
-                  {isSaving ? "Saving customer…" : "Add customer"}
+                  {isSaving ? "Saving sale…" : "Save sale"}
                 </button>
               </div>
             </form>
@@ -407,35 +522,163 @@ export default function AdminPage() {
                       <th scope="col">Customer</th>
                       <th scope="col">Mobile</th>
                       <th scope="col">Address</th>
-                      <th scope="col">Metal</th>
-                      <th scope="col">Product</th>
-                      <th scope="col">Weight</th>
-                      <th scope="col">Price</th>
+                      <th scope="col">Latest sale</th>
+                      <th scope="col">Paid</th>
+                      <th scope="col">Remaining</th>
+                      <th scope="col">Commitment</th>
                       <th scope="col"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredCustomers.map((customer) => (
-                      <tr key={customer.id}>
-                        <td className="customer-name-cell">{customer.name}</td>
-                        <td><a href={`tel:${customer.mobile}`}>{customer.mobile}</a></td>
-                        <td className="customer-address-cell">{customer.address}</td>
-                        <td><span className="customer-metal">{customer.metal}</span></td>
-                        <td className="customer-product-cell">{customer.productName || "—"}</td>
-                        <td className="customer-weight">{customer.weight} g</td>
-                        <td className="customer-price">{formatPrice(customer.price)}</td>
-                        <td>
-                          <button
-                            className="btn small danger"
-                            type="button"
-                            onClick={() => removeCustomer(customer)}
-                            disabled={deletingId === customer.id}
-                          >
-                            {deletingId === customer.id ? "Deleting…" : "Delete"}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredCustomers.map((customer) => {
+                      const sale = latestSale(customer);
+                      const allSales = customer.sales?.length ? customer.sales : (sale ? [sale] : []);
+                      return (
+                        <Fragment key={customer.id}>
+                          <tr key={customer.id}>
+                            <td className="customer-name-cell">{customer.name}</td>
+                            <td><a href={`tel:${customer.mobile}`}>{customer.mobile}</a></td>
+                            <td className="customer-address-cell">{customer.address}</td>
+                            <td className="customer-product-cell">
+                              {sale ? `${sale.productName} · ${sale.weight} g ${sale.metal || ""}` : "—"}
+                            </td>
+                            <td className="customer-price">{inr(sale?.paidAmount)}</td>
+                            <td className={sale?.remainingAmount > 0 ? "customer-due" : "customer-price"}>
+                              {inr(sale?.remainingAmount)}
+                            </td>
+                            <td>
+                              {sale?.commitmentDate
+                                ? new Date(`${sale.commitmentDate}T12:00:00`).toLocaleDateString("en-IN")
+                                : "—"}
+                            </td>
+                            <td className="customer-actions">
+                              <button
+                                className="btn small"
+                                type="button"
+                                onClick={() => setExpandedId(expandedId === customer.id ? "" : customer.id)}
+                              >
+                                {expandedId === customer.id ? "Hide history" : "View history"}
+                              </button>
+                              <button
+                                className="btn small danger"
+                                type="button"
+                                onClick={() => removeCustomer(customer)}
+                                disabled={deletingId === customer.id}
+                              >
+                                {deletingId === customer.id ? "Deleting…" : "Delete"}
+                              </button>
+                            </td>
+                          </tr>
+                          {expandedId === customer.id && (
+                            <tr key={`${customer.id}-history`} className="customer-history-row">
+                              <td colSpan="8">
+                                <div className="customer-history">
+                                  {allSales.map((historySale) => (
+                                    <article className="sale-card" key={historySale.id}>
+                                      <div className="sale-card-heading">
+                                        <div>
+                                          <strong>{historySale.productName}</strong>
+                                          <span>
+                                            {historySale.weight} g · {historySale.metal} ·{" "}
+                                            {historySale.soldAt
+                                              ? new Date(historySale.soldAt).toLocaleDateString("en-IN")
+                                              : "Previous record"}
+                                          </span>
+                                        </div>
+                                        <div className="sale-amounts">
+                                          <span>Total <strong>{inr(historySale.totalAmount)}</strong></span>
+                                          <span>Paid <strong>{inr(historySale.paidAmount)}</strong></span>
+                                          <span>Due <strong>{inr(historySale.remainingAmount)}</strong></span>
+                                        </div>
+                                      </div>
+                                      {historySale.note && <p className="sale-note">{historySale.note}</p>}
+                                      {historySale.commitmentDate && (
+                                        <p className="sale-date">
+                                          Commitment: {new Date(`${historySale.commitmentDate}T12:00:00`).toLocaleDateString("en-IN")}
+                                        </p>
+                                      )}
+                                      <div className="payment-history">
+                                        <strong>Payment history</strong>
+                                        {historySale.payments?.length ? (
+                                          <ul>
+                                            {historySale.payments.map((item) => (
+                                              <li key={item.id}>
+                                                <span>{inr(item.amount)}</span>
+                                                <span>
+                                                  {item.paidAt
+                                                    ? new Date(item.paidAt).toLocaleDateString("en-IN")
+                                                    : "—"}
+                                                </span>
+                                                <span>{item.note || "Payment"}</span>
+                                              </li>
+                                            ))}
+                                          </ul>
+                                        ) : (
+                                          <p>No payments recorded.</p>
+                                        )}
+                                      </div>
+                                      {historySale.remainingAmount > 0 && (
+                                        payment.saleId === historySale.id ? (
+                                          <div className="payment-form">
+                                            <input
+                                              type="number"
+                                              min="0.01"
+                                              step="0.01"
+                                              placeholder="Payment amount"
+                                              value={payment.amount}
+                                              onChange={(event) => setPayment({ ...payment, amount: event.target.value })}
+                                            />
+                                            <input
+                                              type="date"
+                                              value={payment.paidAt}
+                                              onChange={(event) => setPayment({ ...payment, paidAt: event.target.value })}
+                                            />
+                                            <input
+                                              type="text"
+                                              placeholder="Payment note"
+                                              value={payment.note}
+                                              onChange={(event) => setPayment({ ...payment, note: event.target.value })}
+                                            />
+                                            <button
+                                              className="btn small"
+                                              type="button"
+                                              onClick={() => recordPayment(customer, historySale)}
+                                              disabled={savingPayment}
+                                            >
+                                              {savingPayment ? "Saving…" : "Record"}
+                                            </button>
+                                            <button
+                                              className="btn small ghost"
+                                              type="button"
+                                              onClick={() => setPayment({ saleId: "", amount: "", paidAt: "", note: "" })}
+                                            >
+                                              Cancel
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <button
+                                            className="btn small"
+                                            type="button"
+                                            onClick={() => setPayment({
+                                              saleId: historySale.id,
+                                              amount: "",
+                                              paidAt: "",
+                                              note: "",
+                                            })}
+                                          >
+                                            Record payment
+                                          </button>
+                                        )
+                                      )}
+                                    </article>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

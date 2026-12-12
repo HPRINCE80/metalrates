@@ -1,7 +1,12 @@
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { isAuthed } from "@/lib/auth";
-import { addCustomer, deleteCustomer, listCustomers } from "@/lib/store";
+import {
+  addCustomer,
+  deleteCustomer,
+  listCustomers,
+  updateCustomer,
+} from "@/lib/store";
 import { METALS } from "@/lib/metals";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +55,15 @@ export async function POST(request) {
   const priceProvided =
     body.price !== null && body.price !== undefined && body.price !== "";
   const price = priceProvided ? Number(body.price) : null;
+  const paidProvided =
+    body.paidAmount !== null &&
+    body.paidAmount !== undefined &&
+    body.paidAmount !== "";
+  const paidAmount = paidProvided ? Number(body.paidAmount) : 0;
+  const commitmentDate =
+    typeof body.commitmentDate === "string" ? body.commitmentDate : "";
+  const saleNote =
+    typeof body.saleNote === "string" ? body.saleNote.trim() : "";
 
   if (name.length < 2) {
     return NextResponse.json(
@@ -95,22 +109,147 @@ export async function POST(request) {
       { status: 400 },
     );
   }
-
-  const customer = {
-    id: randomUUID(),
-    createdAt: new Date().toISOString(),
-    name,
-    mobile,
-    address,
-    metal,
-    productName,
-    weight,
-    price,
-  };
+  if (
+    !paidProvided
+      ? false
+      : !Number.isFinite(paidAmount) ||
+        paidAmount < 0 ||
+        paidAmount > (price || Number.POSITIVE_INFINITY)
+  ) {
+    return NextResponse.json(
+      { error: "Paid amount must be between 0 and the product price." },
+      { status: 400 },
+    );
+  }
+  if (commitmentDate && !/^\d{4}-\d{2}-\d{2}$/.test(commitmentDate)) {
+    return NextResponse.json(
+      { error: "Enter a valid commitment date." },
+      { status: 400 },
+    );
+  }
 
   try {
+    const now = new Date().toISOString();
+    const customers = await listCustomers();
+    const existing = customers.find((customer) => customer.mobile === mobile);
+    const sale = {
+      id: randomUUID(),
+      soldAt: now,
+      metal,
+      productName,
+      weight,
+      totalAmount: price,
+      paidAmount,
+      remainingAmount: price == null ? null : Math.max(0, price - paidAmount),
+      commitmentDate: commitmentDate || null,
+      note: saleNote,
+      payments: paidAmount > 0
+        ? [{ id: randomUUID(), paidAt: now, amount: paidAmount, note: "Initial payment" }]
+        : [],
+    };
+
+    if (existing) {
+      const customer = {
+        ...existing,
+        name,
+        address,
+        updatedAt: now,
+        sales: [sale, ...(existing.sales || [])],
+      };
+      await updateCustomer(customer);
+      return NextResponse.json({ customer, sale }, { status: 201 });
+    }
+
+    const customer = {
+      id: randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+      name,
+      mobile,
+      address,
+      sales: [sale],
+    };
     await addCustomer(customer);
-    return NextResponse.json({ customer }, { status: 201 });
+    return NextResponse.json({ customer, sale }, { status: 201 });
+  } catch (error) {
+    return serverError(error);
+  }
+}
+
+export async function PATCH(request) {
+  if (!isAuthed()) return unauthorized();
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const customerId =
+    typeof body.customerId === "string" ? body.customerId : "";
+  const saleId = typeof body.saleId === "string" ? body.saleId : "";
+  const amount = Number(body.amount);
+  const paidAt =
+    typeof body.paidAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidAt)
+      ? new Date(`${body.paidAt}T12:00:00.000Z`).toISOString()
+      : new Date().toISOString();
+  const note = typeof body.note === "string" ? body.note.trim() : "";
+
+  if (!customerId || !saleId) {
+    return NextResponse.json(
+      { error: "Customer and sale are required." },
+      { status: 400 },
+    );
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return NextResponse.json(
+      { error: "Payment amount must be greater than 0." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    const customer = (await listCustomers()).find((item) => item.id === customerId);
+    if (!customer) {
+      return NextResponse.json({ error: "Customer not found." }, { status: 404 });
+    }
+    const sales = customer.sales || [];
+    const saleIndex = sales.findIndex((sale) => sale.id === saleId);
+    if (saleIndex === -1) {
+      return NextResponse.json({ error: "Sale not found." }, { status: 404 });
+    }
+    const sale = sales[saleIndex];
+    if (sale.remainingAmount != null && amount > sale.remainingAmount) {
+      return NextResponse.json(
+        { error: "Payment cannot be more than the remaining amount." },
+        { status: 400 },
+      );
+    }
+
+    const paidAmount = (sale.paidAmount || 0) + amount;
+    const remainingAmount =
+      sale.totalAmount == null
+        ? null
+        : Math.max(0, sale.totalAmount - paidAmount);
+    const updatedSale = {
+      ...sale,
+      paidAmount,
+      remainingAmount,
+      payments: [
+        ...(sale.payments || []),
+        { id: randomUUID(), paidAt, amount, note },
+      ],
+    };
+    const updatedCustomer = {
+      ...customer,
+      updatedAt: new Date().toISOString(),
+      sales: sales.map((item, index) => (index === saleIndex ? updatedSale : item)),
+    };
+    if (!(await updateCustomer(updatedCustomer))) {
+      return NextResponse.json({ error: "Unable to update customer." }, { status: 500 });
+    }
+    return NextResponse.json({ customer: updatedCustomer, sale: updatedSale });
   } catch (error) {
     return serverError(error);
   }
