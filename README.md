@@ -4,7 +4,7 @@ Gold / Silver / Platinum rates in INR, with a making-charges + GST calculator an
 
 ## Run locally
 ```
-npm install
+npm install & npm i 
 cp .env.example .env.local   # add your METAL_API_KEY
 npm run dev
 ```
