@@ -1,4 +1,4 @@
-# Metal Rates (Next.js) made by Prince Team
+# Metal Rates (Next.js) made by Manu Tech Solution
 Gold / Silver / Platinum rates in INR, with a making-charges + GST calculator and live updates (polls every 30s).
 
 ## Run locally
