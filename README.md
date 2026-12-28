@@ -1,4 +1,4 @@
-# Metal Rates (Next.js)
+# Metal Rates (Next.js) made by Prince
 
 Gold / Silver / Platinum rates in INR, with a making-charges + GST calculator and live updates (polls every 30s).
 
